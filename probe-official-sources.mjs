@@ -7,6 +7,7 @@ import { dailyDates } from './daily.mjs';
 const INDEX = 'https://qvc.jp/information/bookviewer.html';
 const LIMIT = 4_000_000;
 const expected = [0, 1, 2, ...Array.from({length:17}, (_,i)=>i+7)];
+const printedHourScale = [6, ...expected.slice(3)].join('');
 
 async function get(url, fetchImpl) {
   const response = await fetchImpl(url, {redirect:'error',signal:AbortSignal.timeout(25_000)});
@@ -98,7 +99,7 @@ export async function checkNextQ({fetchImpl=fetch,now=Date.now()}={}) {
     if (!issue) { problems.push(`No linked NextQ issue for ${month}`); continue; }
     const indexText = await get(new URL('data/txtsearch.txt',issue),fetchImpl);
     const candidates = indexText.split(/\r?\n/).map((line,i)=>({line,page:i+1})).filter(({line})=>
-      [...line.matchAll(/ワクワク|ドキドキ/g)].length>=4);
+      line.replace(/\s/g, '').includes(printedHourScale));
     if (candidates.length>12) throw new Error('Too many potential NextQ schedule pages');
     for (const {page} of candidates) {
       const url = new URL('data/highlight/'+String(page).padStart(4,'0')+'.txt',issue);
