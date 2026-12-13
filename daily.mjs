@@ -95,7 +95,7 @@ export async function fetchDailyGuides({fetchImpl=fetch,clock=Date.now}={}) {
   const dates = dailyDates(clock()), result = [];
   for (const date of dates) {
     try {
-      const response = await fetchImpl(dailySource(date),{redirect:'error',signal:AbortSignal.timeout(30_000),headers:{Accept:'text/html'}});
+      const response = await fetchImpl(dailySource(date),{redirect:'error',signal:AbortSignal.timeout(30_000),headers:{Accept:'text/html,application/xhtml+xml','Accept-Language':'ja,en;q=0.8',Referer:'https://qvc.jp/content/programguide.html','User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'}});
       if (!response.ok) throw new Error(`Official daily guide HTTP ${response.status}`);
       const bytes = [];
       let size = 0;
