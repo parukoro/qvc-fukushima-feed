@@ -84,7 +84,7 @@ export async function checkNextQ({fetchImpl=fetch,now=Date.now()}={}) {
     if (!issue) { problems.push(`No linked NextQ issue for ${month}`); continue; }
     const indexText = await get(new URL('data/txtsearch.txt',issue),fetchImpl);
     const candidates = indexText.split(/\r?\n/).map((line,i)=>({line,page:i+1})).filter(({line})=>
-      [...line.matchAll(/ワクワク|ドキドキ/g)].length>=4);
+      [...line.matchAll(/ワクワク|ドキドキ/g)].length>=2);
     if (candidates.length>12) throw new Error('Too many potential NextQ schedule pages');
     for (const {page} of candidates) {
       const url = new URL('data/highlight/'+String(page).padStart(4,'0')+'.txt',issue);
