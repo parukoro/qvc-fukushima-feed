@@ -50,6 +50,7 @@ export async function exportStatic({ outputDir = join(HERE, 'public'), scrape, c
   if (weekly && !validateWeeklyFeed(weekly,collected)) throw new Error('Refusing invalid weekly guide');
   let feed = null, guestError = null;
   try {
+    if (process.env.QVC_SKIP_GUEST === 'true') throw new Error('KARTE reports a major outage; guest acquisition skipped');
     feed = await acquire();
     const now = clock();
     // Static hosting cannot change HTTP200 into 503 after expiry. Clients MUST
