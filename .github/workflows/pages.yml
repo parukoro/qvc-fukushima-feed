@@ -36,11 +36,35 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check extraction and expiry handling
         run: npm test
+      - name: Check official KARTE status
+        id: karte
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFile } from 'node:fs/promises';
+          let ready = true;
+          try {
+            const response = await fetch('https://status.karte.io/api/v2/components.json', {
+              signal: AbortSignal.timeout(15000)
+            });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const { components } = await response.json();
+            const blocks = components.find(component => component.name.trim() === 'KARTE Blocks');
+            if (!blocks) throw new Error('KARTE Blocks component missing');
+            console.log('KARTE Blocks status: ' + blocks.status);
+            ready = blocks.status !== 'major_outage';
+          } catch (error) {
+            console.log('KARTE status unavailable; check the ordinary QVC guest page once.');
+          }
+          if (!ready) console.log('::notice::KARTE reports a major outage. Guest acquisition will be skipped; guides still publish.');
+          await appendFile(process.env.GITHUB_OUTPUT, 'ready=' + ready + '\n');
+          JS
       - name: Install ordinary full Chromium
+        if: steps.karte.outputs.ready == 'true'
         run: npx --no-install playwright install --with-deps chromium --no-shell
       - name: Export fresh official guest and eight-day QVC guides
         env:
           QVC_FEED_BROWSER_MODE: headed
+          QVC_SKIP_GUEST: ${{ steps.karte.outputs.ready != 'true' }}
         run: xvfb-run -a npm run export
       - name: Prepare canonical programme facts without refresh timestamps
         id: facts
