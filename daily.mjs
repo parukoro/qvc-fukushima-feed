@@ -91,7 +91,28 @@ export function validateWeeklyFeed(feed,now=Date.now()) {
     return checked.expiresUtc===feed.expiresUtc && feed.days.every(day=>Date.parse(day.retrievedUtc)<=retrieved);
   } catch { return false; }
 }
-export async function fetchDailyGuides({fetchImpl=fetch,clock=Date.now}={}) {
+async function fetchDailyGuidesBrowser(dates, clock) {
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ headless: process.env.QVC_FEED_BROWSER_MODE !== 'headed', channel: 'chromium' });
+  try {
+    const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
+    const page = await context.newPage();
+    const result = [];
+    for (const date of dates) {
+      try {
+        const response = await page.goto(dailySource(date), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        if (!response || !response.ok()) throw new Error(`Official daily guide HTTP ${response?.status() ?? 'no response'}`);
+        result.push(makeDailyFeed(parseDailyHtml(await page.content(), date), date, clock()));
+      } catch (error) {
+        if (result.length === 0) throw error;
+        console.warn(`Daily guide ${date} skipped: ${error.message}`);
+        break;
+      }
+    }
+    return result;
+  } finally { await browser.close(); }
+}
+export async function fetchDailyGuides({fetchImpl=fetch,clock=Date.now,browserFallback=true}={}) {
   const dates = dailyDates(clock()), result = [];
   for (const date of dates) {
     try {
@@ -105,7 +126,13 @@ export async function fetchDailyGuides({fetchImpl=fetch,clock=Date.now}={}) {
     } catch (error) {
       // Today is required. A later day that is not published (or not complete) yet ends the run of
       // consecutive days instead of discarding the whole week.
-      if (result.length === 0) throw error;
+      if (result.length === 0) {
+        if (!browserFallback) throw error;
+        console.warn(`Daily guide fetch failed (${error.message}); retrying with Chromium`);
+        const viaBrowser = await fetchDailyGuidesBrowser(dates, clock);
+        if (JSON.stringify(dates) !== JSON.stringify(dailyDates(clock()))) throw new Error('JST date changed during collection; retry next run');
+        return viaBrowser;
+      }
       console.warn(`Daily guide ${date} skipped: ${error.message}`);
       break;
     }
