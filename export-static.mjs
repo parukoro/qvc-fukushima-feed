@@ -2,7 +2,8 @@ import { mkdir, writeFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateSavedFeed, responseFor } from './feed.mjs';
-import { fetchDailyGuides, makeWeeklyFeed, validateWeeklyFeed } from './daily.mjs';
+import { fetchDailyGuides, makeWeeklyFeed, validateWeeklyFeed, makeDailyFeed, dailyDates } from './daily.mjs';
+import { checkNextQ } from './probe-official-sources.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -38,7 +39,32 @@ export function renderGuestUnavailable(reason, now) {
 </html>\n`;
 }
 
-export async function exportStatic({ outputDir = join(HERE, 'public'), scrape, clock = Date.now, includeDaily = false, scrapeDaily = fetchDailyGuides } = {}) {
+async function fetchGuidesWithFallback({ clock = Date.now } = {}) {
+  try {
+    return await fetchDailyGuides({ clock });
+  } catch (error) {
+    console.warn(`Daily guides unavailable (${error.message}); falling back to NextQ printed guide`);
+    const now = clock();
+    const expected = dailyDates(now);
+    const { found } = await checkNextQ({ now });
+    const prefix = [];
+    for (let i = 0; i < found.length && found[i].date === expected[i]; i++) prefix.push(found[i]);
+    if (!prefix.length) throw error;
+    return prefix.map(day => {
+      const iso = `${day.date.slice(0, 4)}-${day.date.slice(4, 6)}-${day.date.slice(6, 8)}`;
+      const rows = day.rows.map(row => ({
+        start: `${iso}T${String(row.startHour).padStart(2, '0')}:00:00+09:00`,
+        end: row.endHour === 24
+          ? `${new Date(Date.parse(iso + 'T00:00:00+09:00') + 86_400_000 + 9 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+09:00`
+          : `${iso}T${String(row.endHour).padStart(2, '0')}:00:00+09:00`,
+        title: row.printedTitle
+      }));
+      return makeDailyFeed(rows, day.date, now);
+    });
+  }
+}
+
+export async function exportStatic({ outputDir = join(HERE, 'public'), scrape, clock = Date.now, includeDaily = false, scrapeDaily = fetchGuidesWithFallback } = {}) {
   const acquire = scrape ?? (async () => { const { scrapeOfficialGuest } = await import('./scraper.mjs'); return scrapeOfficialGuest({browserMode:process.env.QVC_FEED_BROWSER_MODE??'headless'}); });
   // Collect the small sequential HTTP guides before launching Chromium, so a
   // guide error does not replace the existing successful guest deployment.
