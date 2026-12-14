@@ -33,8 +33,8 @@ test('eight sequential official GETs; no redirects or arbitrary URLs and fail cl
  const fetchImpl=async(url,options)=>{assert.equal(active++,0);requests.push(url);assert.equal(options.redirect,'error');active--;return new Response(fixture(/\.(\d{8})0000/.exec(url)[1]));};
  const feeds=await fetchDailyGuides({fetchImpl,clock:()=>NOW});
  assert.equal(feeds.length,8);assert.deepEqual(requests,dailyDates(NOW).map(dailySource));
- await assert.rejects(()=>fetchDailyGuides({clock:()=>NOW,fetchImpl:async()=>new Response('failure',{status:503})}));
- await assert.rejects(()=>fetchDailyGuides({clock:()=>NOW,fetchImpl:async()=>new Response('no guide')}));
+ await assert.rejects(()=>fetchDailyGuides({clock:()=>NOW,browserFallback:false,fetchImpl:async()=>new Response('failure',{status:503})}));
+ await assert.rejects(()=>fetchDailyGuides({clock:()=>NOW,browserFallback:false,fetchImpl:async()=>new Response('no guide')}));
  const lastMissing=async(url)=>url.endsWith(dailySource(dailyDates(NOW)[7]).slice(-17))?new Response('not yet',{status:404}):new Response(fixture(/\.(\d{8})0000/.exec(url)[1]));
  assert.equal((await fetchDailyGuides({clock:()=>NOW,fetchImpl:lastMissing})).length,7);
 });
