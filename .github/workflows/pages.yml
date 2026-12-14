@@ -59,7 +59,6 @@ jobs:
           await appendFile(process.env.GITHUB_OUTPUT, 'ready=' + ready + '\n');
           JS
       - name: Install ordinary full Chromium
-        if: steps.karte.outputs.ready == 'true'
         run: npx --no-install playwright install --with-deps chromium --no-shell
       - name: Export fresh official guest and eight-day QVC guides
         env:
