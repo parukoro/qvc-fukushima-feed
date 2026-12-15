@@ -44,4 +44,39 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate the actual planned-date coverage
-        run: node probe-official-sources.mjs
+        run: |
+          node --input-type=module <<'JS'
+          import { checkNextQ } from './probe-official-sources.mjs';
+
+          const { found, missing, problems } = await checkNextQ();
+          const days = found.map(({ date, page, rows }) => ({ date, page, slots: rows.length }));
+          console.log(JSON.stringify({ type: 'planned-schedule-extraction', days, missing, problems }));
+          if (missing.length) process.exitCode = 1;
+
+          const publicUrl = 'https://parukoro.github.io/qvc-fukushima-feed/weekly.json';
+          const response = await fetch(publicUrl, {
+            signal: AbortSignal.timeout(12000),
+            redirect: 'error',
+            cache: 'no-store',
+          });
+          if (response.status === 404) {
+            console.log('No published weekly guide to compare');
+          } else {
+            if (!response.ok) throw new Error('Published weekly guide HTTP ' + response.status);
+            const weekly = await response.json();
+            if (!Array.isArray(weekly.days)) throw new Error('Published weekly guide has no days array');
+            const suspectedDates = found.filter(({ date, rows }) => {
+              const published = weekly.days.find(day => day.date === date);
+              const expectedSource = 'https://qvc.jp/content/programguide.qvc.' + date + '0000.html';
+              return published?.source === expectedSource &&
+                published?.status === 'fresh' &&
+                Array.isArray(published.programmes) &&
+                published.programmes.length === rows.length &&
+                rows.every(({ printedTitle }, index) => printedTitle === published.programmes[index]?.title);
+            }).map(({ date }) => date);
+            console.log(JSON.stringify({ type: 'published-guide-provenance', suspectedDates }));
+            if (suspectedDates.length) {
+              console.log('::warning title=Check published guide provenance::NextQ titles match the full day despite a daily-guide source label. Check the publishing run log to confirm provenance.');
+            }
+          }
+          JS
