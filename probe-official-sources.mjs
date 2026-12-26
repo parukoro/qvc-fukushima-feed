@@ -45,9 +45,20 @@ export function parseSchedulePage(raw, month, requestedDates = null) {
     throw new Error('Unsupported NextQ schedule row spacing');
   }
   const left = clock.get(1).x+12;
-  const width = 94.5;
-  const columns = Array.from({length:4},(_,i)=>glyphs.filter(g=>g.x>=left+i*width&&g.x<left+(i+1)*width));
-  const headings = columns.map(col=>lineText(col.filter(g=>g.y>=47&&g.y<=52&&g.h>=20&&/^\d$/.test(g.text)).sort((a,b)=>a.x-b.x)));
+  const headingGlyphs = glyphs.filter(g => g.y>=47 && g.y<=52 && g.h>=20 && /^\d$/.test(g.text));
+  // Three-day pages use the same table span as four-day pages, with wider columns.
+  const threeDayWidth = 126;
+  const centeredHeadings = Array.from({length:3}, (_, index) => {
+    const center = left + (index + 0.5) * threeDayWidth;
+    return headingGlyphs.filter(g => Math.abs(g.x + g.w/2 - center) <= 16).sort((a,b)=>a.x-b.x);
+  });
+  const threeDays = centeredHeadings.every(row => /^\d{1,2}$/.test(lineText(row))) &&
+    centeredHeadings.flat().length === headingGlyphs.length;
+  const width = threeDays ? threeDayWidth : 94.5;
+  const columns = Array.from({length:threeDays ? 3 : 4},(_,i)=>glyphs.filter(g=>g.x>=left+i*width&&g.x<left+(i+1)*width));
+  const headings = columns.map((_, index) => lineText(headingGlyphs
+    .filter(g => g.x >= left + index * width && g.x < left + (index + 1) * width)
+    .sort((a,b)=>a.x-b.x)));
   const days = headings.flatMap((heading,index)=>/^\d{1,2}$/.test(heading)?[{date:Number(heading),index}]:[]);
   if (!days.length || days.some(({ index }, i) => i > 0 && index !== days[i - 1].index + 1)) {
     throw new Error('Cannot confirm consecutive NextQ columns: ' + JSON.stringify(headings));
