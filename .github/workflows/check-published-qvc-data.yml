@@ -2,7 +2,7 @@ name: Check published QVC data
 on:
   push:
     branches: [codex/qvc-official-source-check]
-    paths: ['.github/workflows/check-published-qvc-data.yml', 'probe-official-sources.mjs']
+    paths: ['.github/workflows/check-published-qvc-data.yml', 'probe-official-sources.mjs', 'probe-sky-schedule.mjs']
 permissions: {}
 jobs:
   public:
@@ -80,3 +80,15 @@ jobs:
             }
           }
           JS
+
+  sky-programme-coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify coverage of the public Sky PerfecTV CS161 schedule
+        run: node probe-sky-schedule.mjs
