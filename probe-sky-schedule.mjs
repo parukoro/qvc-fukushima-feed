@@ -1,7 +1,10 @@
 import { pathToFileURL } from 'node:url';
 import { dailyDates } from './daily.mjs';
 
-const source = 'https://www.skyperfectv.co.jp/program/schedule/basic/channel:CS161';
+const scheduleSources = new Map([
+  ['CS161', 'https://www.skyperfectv.co.jp/program/schedule/basic/channel:CS161'],
+  ['525', 'https://www.skyperfectv.co.jp/program/schedule/premium/channel:525'],
+]);
 const sections = ['js-am', 'js-pm', 'js-md'];
 
 function row(table, id) {
@@ -22,9 +25,10 @@ function readSlots(cell) {
   });
 }
 
-export function summarizeSkySchedule(html, expectedDates) {
-  if (!/<input\b[^>]*\bid="selectedChannel"\s+value="CS161"/.test(html)) {
-    throw new Error('Sky PerfecTV page does not confirm channel CS161');
+export function summarizeSkySchedule(html, expectedDates, channel = 'CS161') {
+  const selectedChannel = html.match(/<input\b[^>]*\bid="selectedChannel"\s+value="([^"]+)"/)?.[1];
+  if (!scheduleSources.has(channel) || selectedChannel !== channel) {
+    throw new Error('Sky PerfecTV page does not confirm channel ' + channel);
   }
   const table = html.match(/<table\b[^>]*\bid="js-schedule-table"[^>]*>([\s\S]*?)<\/table>/)?.[1];
   if (!table) throw new Error('Missing Sky PerfecTV schedule table');
@@ -59,9 +63,12 @@ export function summarizeSkySchedule(html, expectedDates) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const channel = process.argv[2] ?? 'CS161';
+  const source = scheduleSources.get(channel);
+  if (!source) throw new Error('Unsupported Sky PerfecTV channel: ' + channel);
   const response = await fetch(source, { signal: AbortSignal.timeout(15000), redirect: 'error' });
   if (!response.ok) throw new Error('Sky PerfecTV programme guide HTTP ' + response.status);
-  const days = summarizeSkySchedule(await response.text(), dailyDates());
-  console.log(JSON.stringify({ type: 'broadcaster-schedule-coverage', source, channel: 'CS161', days }));
+  const days = summarizeSkySchedule(await response.text(), dailyDates(), channel);
+  console.log(JSON.stringify({ type: 'broadcaster-schedule-coverage', source, channel, days }));
   if (!days.some(day => day.state === 'complete')) throw new Error('No full calendar day verified');
 }

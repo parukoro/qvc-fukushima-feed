@@ -82,6 +82,10 @@ jobs:
           JS
 
   sky-programme-coverage:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ['CS161', '525']
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -90,5 +94,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Verify coverage of the public Sky PerfecTV CS161 schedule
-        run: node probe-sky-schedule.mjs
+      - name: Verify coverage of the public Sky PerfecTV schedule
+        env:
+          SKY_CHANNEL: ${{ matrix.channel }}
+        run: node probe-sky-schedule.mjs "$SKY_CHANNEL"
