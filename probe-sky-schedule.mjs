@@ -25,7 +25,12 @@ function readSlots(cell) {
   });
 }
 
-export function summarizeSkySchedule(html, expectedDates, channel = 'CS161') {
+function shiftDate(date, days) {
+  const calendar = date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+  return new Date(Date.parse(calendar) + days * 86_400_000).toISOString().slice(0, 10).replaceAll('-', '');
+}
+
+export function readSkySchedule(html, channel) {
   const selectedChannel = html.match(/<input\b[^>]*\bid="selectedChannel"\s+value="([^"]+)"/)?.[1];
   if (!scheduleSources.has(channel) || selectedChannel !== channel) {
     throw new Error('Sky PerfecTV page does not confirm channel ' + channel);
@@ -34,8 +39,9 @@ export function summarizeSkySchedule(html, expectedDates, channel = 'CS161') {
   if (!table) throw new Error('Missing Sky PerfecTV schedule table');
   const dates = Array.from(row(table, 'js-schedule-date-row').matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g),
     ([, cell]) => cell.match(/<time\b[^>]*\bdatetime="(\d{4})-(\d{2})-(\d{2})"/)?.slice(1).join(''));
-  if (dates.length !== 7 || dates.some(date => !date) || new Set(dates).size !== dates.length) {
-    throw new Error('Expected seven distinct schedule dates');
+  if (dates.length !== 7 || dates.some((date, index) =>
+    !date || (index > 0 && shiftDate(dates[index - 1], 1) !== date))) {
+    throw new Error('Expected seven consecutive schedule dates');
   }
   const [morning, afternoon, overnight] = sections.map(id => {
     const cells = Array.from(row(table, id).matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g), ([, cell]) => cell);
@@ -43,13 +49,26 @@ export function summarizeSkySchedule(html, expectedDates, channel = 'CS161') {
     return cells.map(readSlots);
   });
 
+  const byDate = new Map(dates.map((date, index) => [date, {
+    daytime: [...morning[index], ...afternoon[index]],
+    overnight: overnight[index],
+  }]));
+  const nextDate = shiftDate(dates.at(-1), 1);
+  const nextLink = html.match(/<a\s+href="([^"]+)"\s+class="[^"]*\bp-pager__btn--next\b[^"]*"/)?.[1];
+  const source = new URL(scheduleSources.get(channel));
+  const expectedLink = source.pathname + '/date:' + nextDate.slice(2);
+  const nextPage = nextLink === expectedLink ? new URL(nextLink, source).href : null;
+  return { dates, byDate, nextPage };
+}
+
+export function summarizeSkySchedule(pages, expectedDates) {
+  const byDate = new Map(pages.flatMap(page => [...page.byDate]));
   return expectedDates.map(date => {
-    const col = dates.indexOf(date);
-    if (col < 0) return { date, state: 'missing' };
-    // Sky PerfecTV puts 00:00–04:00 under the preceding broadcast date.
-    const calendar = date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
-    const previous = new Date(Date.parse(calendar) - 86_400_000).toISOString().slice(0, 10).replaceAll('-', '');
-    const slots = [...(overnight[dates.indexOf(previous)] ?? []), ...morning[col], ...afternoon[col]];
+    const day = byDate.get(date);
+    if (!day) return { date, state: 'missing' };
+    // The source places 00:00–04:00 under the preceding broadcast date.
+    const previous = byDate.get(shiftDate(date, -1));
+    const slots = [...(previous?.overnight ?? []), ...day.daytime];
     let cursor = 0;
     const gaps = [];
     for (const { start, end } of slots) {
@@ -62,13 +81,27 @@ export function summarizeSkySchedule(html, expectedDates, channel = 'CS161') {
   });
 }
 
+async function fetchPage(url, channel) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
+  if (!response.ok) throw new Error('Sky PerfecTV programme guide HTTP ' + response.status);
+  return readSkySchedule(await response.text(), channel);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const channel = process.argv[2] ?? 'CS161';
   const source = scheduleSources.get(channel);
   if (!source) throw new Error('Unsupported Sky PerfecTV channel: ' + channel);
-  const response = await fetch(source, { signal: AbortSignal.timeout(15000), redirect: 'error' });
-  if (!response.ok) throw new Error('Sky PerfecTV programme guide HTTP ' + response.status);
-  const days = summarizeSkySchedule(await response.text(), dailyDates(), channel);
-  console.log(JSON.stringify({ type: 'broadcaster-schedule-coverage', source, channel, days }));
+  const expectedDates = dailyDates();
+  const first = await fetchPage(source, channel);
+  const pages = [first];
+  const lastDate = first.dates.at(-1);
+  const nextPage = expectedDates.at(-1) > lastDate ? first.nextPage : null;
+  if (nextPage) {
+    const next = await fetchPage(nextPage, channel);
+    if (next.dates[0] !== shiftDate(lastDate, 1)) throw new Error('Unexpected next schedule week');
+    pages.push(next);
+  }
+  const days = summarizeSkySchedule(pages, expectedDates);
+  console.log(JSON.stringify({ type: 'broadcaster-schedule-coverage', source, channel, nextPage, days }));
   if (!days.some(day => day.state === 'complete')) throw new Error('No full calendar day verified');
 }
