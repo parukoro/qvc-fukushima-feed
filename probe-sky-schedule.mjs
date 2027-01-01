@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { dailyDates } from './daily.mjs';
+import { dailyDates, decode, validateRows } from './daily.mjs';
 
 const scheduleSources = new Map([
   ['CS161', 'https://www.skyperfectv.co.jp/program/schedule/basic/channel:CS161'],
@@ -16,12 +16,12 @@ function row(table, id) {
 function readSlots(cell) {
   return Array.from(cell.matchAll(/<li\b[^>]*\bclass="p-program__item\b[^"]*"[^>]*>([\s\S]*?)<\/li>/g), ([, item]) => {
     const range = item.match(/class="p-program__range">\s*([01]\d|2[0-3]):([0-5]\d)\s*[〜～]\s*([01]\d|2[0-3]):([0-5]\d)\s*</);
-    const title = item.match(/class="p-program__name">([^<]+)</)?.[1].trim();
+    const title = decode(item.match(/class="p-program__name">([^<]+)</)?.[1] ?? '');
     if (!range || !title) throw new Error('Invalid Sky PerfecTV programme slot');
     const start = Number(range[1]) * 60 + Number(range[2]);
     const end = Number(range[3]) * 60 + Number(range[4]) || 1440;
     if (end <= start) throw new Error('Invalid Sky PerfecTV programme duration');
-    return { start, end };
+    return { start, end, title };
   });
 }
 
@@ -61,7 +61,15 @@ export function readSkySchedule(html, channel) {
   return { dates, byDate, nextPage };
 }
 
-export function summarizeSkySchedule(pages, expectedDates) {
+function calendarTime(date, minutes) {
+  const day = minutes === 1440 ? shiftDate(date, 1) : date;
+  const iso = day.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+  const hours = String(Math.floor(minutes / 60) % 24).padStart(2, '0');
+  const remainder = String(minutes % 60).padStart(2, '0');
+  return iso + 'T' + hours + ':' + remainder + ':00+09:00';
+}
+
+export function validateSkySchedule(pages, expectedDates) {
   const byDate = new Map(pages.flatMap(page => [...page.byDate]));
   return expectedDates.map(date => {
     const day = byDate.get(date);
@@ -77,7 +85,15 @@ export function summarizeSkySchedule(pages, expectedDates) {
       cursor = end;
     }
     if (cursor < 1440) gaps.push([cursor, 1440]);
-    return { date, state: gaps.length ? 'partial' : 'complete', slots: slots.length, gaps };
+    const result = { date, state: gaps.length ? 'partial' : 'complete', slots: slots.length, gaps };
+    if (!gaps.length) {
+      result.programmes = validateRows(slots.map(({ start, end, title }) => ({
+        start: calendarTime(date, start),
+        end: calendarTime(date, end),
+        title,
+      })), date);
+    }
+    return result;
   });
 }
 
@@ -101,7 +117,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (next.dates[0] !== shiftDate(lastDate, 1)) throw new Error('Unexpected next schedule week');
     pages.push(next);
   }
-  const days = summarizeSkySchedule(pages, expectedDates);
+  const days = validateSkySchedule(pages, expectedDates).map(({ programmes, ...day }) => ({
+    ...day, validatedProgrammes: programmes?.length ?? 0,
+  }));
   console.log(JSON.stringify({ type: 'broadcaster-schedule-coverage', source, channel, nextPage, days }));
   if (!days.some(day => day.state === 'complete')) throw new Error('No full calendar day verified');
 }

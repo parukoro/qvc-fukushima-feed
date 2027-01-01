@@ -12,7 +12,7 @@ export function dailySource(date) {
   if (new Date(iso).toISOString().slice(0,10) !== iso) throw new Error('Invalid calendar date');
   return `https://qvc.jp/content/programguide.qvc.${date}0000.html`;
 }
-function decode(value) {
+export function decode(value) {
   return value.replace(/&(#x[\da-f]+|#\d+|amp|quot|apos|lt|gt|nbsp);/gi, (_, code) => {
     if (code.startsWith('#')) {
       const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2),16) : parseInt(code.slice(1),10);
@@ -49,7 +49,7 @@ function exactTime(value) {
   if (!Number.isFinite(ms) || new Date(ms + JST).toISOString().slice(0,19) !== value.slice(0,19)) throw new Error('Invalid calendar time');
   return ms;
 }
-function validateRows(rows,date) {
+export function validateRows(rows,date) {
   const start = Date.parse(`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}T00:00:00+09:00`);
   if (!Array.isArray(rows) || rows.length < 1 || rows.length > 96) throw new Error('Missing daily programmes');
   const result = [...rows].sort((a,b) => String(a.start).localeCompare(String(b.start)));
